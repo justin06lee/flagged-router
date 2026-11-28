@@ -172,9 +172,9 @@ Response headers `x-router-variant`, `x-router-model`, `x-router-reason` and `x-
 
 In the run shown in the screenshot (mock models configured at 2% vs 3% error, see `demo/mock-models.json`), the candidate comes out **~85% cheaper** and **~40% faster to first token**, with a 👍 rate that is statistically indistinguishable. Its error rate, though, is flagged as significantly worse (1.2% vs 5.7% on that sample). The fallback-to-control hides those errors from users but costs them latency. The right call from that data is "not yet": fix or retry-tune the candidate, then re-run. That is the kind of answer this tool exists to produce. Re-runs will vary, since the simulator is random.
 
-## Used in production
+## Built for production
 
-A production AI coding product routes a slice of its real traffic through flagged-router to compare a candidate model against its current default, with `candidate_enabled` as the safety net. It is the same code as this repo, configured only through `routes.json` and env vars.
+flagged-router was built to sit in front of a real AI coding product's model proxy: a slice of traffic goes to the candidate model, the rest stays on the current default, and `candidate_enabled` is the kill switch. Everything is configured through `routes.json` and env vars, so pointing it at real upstreams needs no code change. The results in this repo come from the built-in traffic simulator, not from real users.
 
 ## Privacy and safety notes
 
