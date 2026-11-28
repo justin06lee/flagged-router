@@ -98,7 +98,7 @@ In your Flagsmith project / environment:
 
 | Flag | Type | Value(s) | Meaning |
 |---|---|---|---|
-| `model_route` | **Multivariate**, enabled | control value **`control`**; add a variation with value **`candidate`** at e.g. **10%** | Which route a user gets. Values must be route names from `routes.json`. |
+| `model_route` | **Multivariate**, enabled | control value **`control`**; add a variation with value **`candidate`** and key **`candidate`** at e.g. **10%** (Experimentation reports arms by variation key; without one the candidate arm logs no exposures) | Which route a user gets. Values must be route names from `routes.json`. |
 | `candidate_enabled` | Boolean (standard), **enabled** | none | Kill switch. Turn it **off** and everyone is on control at the next poll. |
 
 Then go to **Environment settings → Keys → Create server-side key** (`ser.…`). Local evaluation requires a server-side key. Put it in `FLAGSMITH_ENVIRONMENT_KEY`.

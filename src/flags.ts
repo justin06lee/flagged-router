@@ -72,11 +72,14 @@ export class Decider {
       experimentId: route.experiment?.id,
       flagVariant: route.variant,
     };
-    if (this.o.emitExposures && d.inExperiment && route.variant !== undefined && this.source.trackExposureEvent) {
+    // Flagsmith reports the variant by the multivariate option's key, which is null unless one is set
+    // on the option. Fall back to the served value so both arms always log exposures.
+    const exposedAs = route.variant ?? variant;
+    if (this.o.emitExposures && d.inExperiment && this.source.trackExposureEvent) {
       try {
         this.source.trackExposureEvent(this.o.routeFlag, {
           identifier: identity,
-          value: route.variant,
+          value: exposedAs,
           metadata: { experiment_id: d.experimentId },
         });
       } catch {
