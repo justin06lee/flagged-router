@@ -7,6 +7,7 @@
     "demo": "bun scripts/demo.ts",
     "simulate": "bun scripts/simulate.ts",
     "flag": "bun scripts/flag.ts",
+    "results": "bun scripts/results.ts",
     "mock:provider": "bun src/mock-provider.ts",
     "mock:flagsmith": "bun src/mock-flagsmith.ts",
     "test": "bun test",
