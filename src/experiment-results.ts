@@ -35,14 +35,26 @@ export interface MetricRow {
   /** Flagsmith's probability that the variant beats control in the metric's expected direction. */
   chanceToWin: number;
   verdict: Verdict;
+  /** Guardrail check: the worst end of the 95% CI is within the margin (non-inferiority). */
+  nonInferior: boolean;
+  /** Occurrence metric while the arms started logging exposures at different times. */
+  skewed: boolean;
 }
+
+export type Outcome = 'holds' | 'fails' | 'not_proven';
 
 export interface Summary {
   asOf: string;
   rows: MetricRow[];
-  /** Primary metric better and no guardrail worse. */
+  /**
+   * holds: primary metric better and every guardrail shown not worse than the margin.
+   * fails: primary metric worse, or a guardrail significantly worse.
+   * not_proven: anything in between (guardrail CI too wide, or metric skewed). Don't ship on this.
+   */
+  outcome: Outcome;
   holds: boolean;
   failing: string[];
+  unproven: { name: string; reason: string }[];
   /** First exposure hour per arm, and a warning when the arms did not start together. */
   firstExposure: Record<string, string>;
   staggeredStartHours: number;
@@ -54,7 +66,16 @@ export function verdictOf(chanceToWin: number, threshold = 0.95): Verdict {
   return 'inconclusive';
 }
 
-export function summarize(exp: FsExperiment, res: FsResults, controlKey = 'control'): Summary {
+export function summarize(exp: FsExperiment, res: FsResults, opts: { controlKey?: string; margin?: number } = {}): Summary {
+  const controlKey = opts.controlKey ?? 'control';
+  const margin = opts.margin ?? 0.02;
+  const firstExposure: Record<string, string> = {};
+  for (const p of res.payload.exposures_timeseries?.points ?? []) {
+    for (const [arm, n] of Object.entries(p.new_identities)) if (n > 0 && !firstExposure[arm]) firstExposure[arm] = p.bucket;
+  }
+  const starts = Object.values(firstExposure).map(t => Date.parse(t));
+  const staggeredStartHours = starts.length > 1 ? (Math.max(...starts) - Math.min(...starts)) / 3_600_000 : 0;
+
   const rows: MetricRow[] = [];
   exp.metrics.forEach((m, i) => {
     const r = res.payload.metrics.find(x => x.metric_id === m.metric);
@@ -76,18 +97,23 @@ export function summarize(exp: FsExperiment, res: FsResults, controlKey = 'contr
         ciHigh: inf.ci_high,
         chanceToWin: inf.chance_to_win,
         verdict: verdictOf(inf.chance_to_win),
+        // lift is relative to control; the bad direction is up for "decrease" metrics, down otherwise
+        nonInferior: m.expected_direction === 'decrease' ? inf.ci_high <= margin : inf.ci_low >= -margin,
+        skewed: m.aggregation === 'occurrence' && staggeredStartHours >= 1,
       });
     }
   });
   const primary = rows.filter(r => r.primary);
-  const failing = rows.filter(r => !r.primary && r.verdict === 'worse').map(r => r.name);
-  const holds = primary.length > 0 && primary.every(r => r.verdict === 'better') && failing.length === 0;
-
-  const firstExposure: Record<string, string> = {};
-  for (const p of res.payload.exposures_timeseries?.points ?? []) {
-    for (const [arm, n] of Object.entries(p.new_identities)) if (n > 0 && !firstExposure[arm]) firstExposure[arm] = p.bucket;
+  const failing = rows.filter(r => r.verdict === 'worse' && !r.skewed).map(r => r.name);
+  const unproven: { name: string; reason: string }[] = [];
+  for (const r of rows) {
+    if (r.skewed) unproven.push({ name: r.name, reason: 'skewed by staggered start' });
+    else if (r.primary && r.verdict !== 'better' && r.verdict !== 'worse') unproven.push({ name: r.name, reason: 'not significant yet' });
+    else if (!r.primary && r.verdict !== 'worse' && !r.nonInferior) {
+      const bad = r.direction === 'decrease' ? r.ciHigh : -r.ciLow;
+      unproven.push({ name: r.name, reason: `could be up to ${(100 * bad).toFixed(1)}% worse` });
+    }
   }
-  const starts = Object.values(firstExposure).map(t => Date.parse(t));
-  const staggeredStartHours = starts.length > 1 ? (Math.max(...starts) - Math.min(...starts)) / 3_600_000 : 0;
-  return { asOf: res.as_of, rows, holds, failing, firstExposure, staggeredStartHours };
+  const outcome: Outcome = failing.length ? 'fails' : primary.length && !unproven.length ? 'holds' : 'not_proven';
+  return { asOf: res.as_of, rows, outcome, holds: outcome === 'holds', failing, unproven, firstExposure, staggeredStartHours };
 }

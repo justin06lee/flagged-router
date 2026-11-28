@@ -41,10 +41,26 @@ test('a worse guardrail fails the hypothesis even when the primary metric wins',
   expect(s.failing).toEqual(['llm_thumbs_up']);
 });
 
-test('hypothesis holds when no guardrail is worse', () => {
+test('an inconclusive guardrail with a wide CI is "not proven", not a pass', () => {
   const s = summarize(exp, res(0.4));
-  expect(s.holds).toBe(true);
   expect(s.rows[1]!.verdict).toBe('inconclusive');
+  expect(s.outcome).toBe('not_proven');
+  expect(s.unproven).toEqual([{ name: 'llm_thumbs_up', reason: 'could be up to 11.0% worse' }]);
+});
+
+test('hypothesis holds when every guardrail is within the margin', () => {
+  const s = summarize(exp, res(0.4), { margin: 0.12 });
+  expect(s.outcome).toBe('holds');
+});
+
+test('occurrence metrics are flagged as skewed when the arms started apart', () => {
+  const e: FsExperiment = { ...exp, metrics: [...exp.metrics, { metric: 4, metric_name: 'llm_error', aggregation: 'occurrence', expected_direction: 'decrease' }] };
+  const r = res(0.4);
+  r.payload.metrics.push({ metric_id: 4, variants: { control: { n: 100, sum: 45 }, candidate: { n: 100, sum: 26 } }, inference: inf(-0.42, 1) });
+  const s = summarize(e, r, { margin: 0.12 });
+  expect(s.rows[3]!.skewed).toBe(true);
+  expect(s.outcome).toBe('not_proven');
+  expect(s.unproven.map(u => u.name)).toEqual(['llm_error']);
 });
 
 test('detects arms that started logging exposures at different times', () => {

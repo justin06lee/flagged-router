@@ -14,6 +14,7 @@ const { values: a } = parseArgs({
     experiment: { type: 'string', default: process.env.FLAGSMITH_EXPERIMENT_ID },
     api: { type: 'string', default: process.env.FLAGSMITH_ADMIN_API_URL ?? 'https://api.flagsmith.com/api/v1/' },
     refresh: { type: 'boolean', default: false },
+    margin: { type: 'string', default: '0.02' }, // guardrail non-inferiority margin (relative)
   },
 });
 const token = process.env.FLAGSMITH_API_TOKEN;
@@ -39,7 +40,7 @@ if (!res?.payload) {
   console.log('No results computed yet. Run again with --refresh.');
   process.exit(0);
 }
-const s = summarize(exp, res);
+const s = summarize(exp, res, { margin: Number(a.margin) });
 
 const tty = process.stdout.isTTY || process.env.FORCE_COLOR;
 const c = (code: number, t: string) => (tty ? `\x1b[${code}m${t}\x1b[0m` : t);
@@ -51,7 +52,7 @@ const fmt = (r: MetricRow, v: number) =>
   : v.toFixed(2);
 const pct = (x: number) => `${x > 0 ? '+' : ''}${(100 * x).toFixed(1)}%`;
 const badge = (r: MetricRow) =>
-  r.verdict === 'better' ? c(32, 'better') : r.verdict === 'worse' ? c(31, 'WORSE ') : c(33, 'unsure');
+  r.skewed ? c(33, 'skewed') : r.verdict === 'better' ? c(32, 'better') : r.verdict === 'worse' ? c(31, 'WORSE ') : c(33, 'unsure');
 
 console.log(c(1, `Flagsmith experiment: ${exp.name}`) + c(2, `  (as of ${s.asOf.slice(0, 16).replace('T', ' ')} UTC)`));
 if (exp.hypothesis) console.log(c(2, `Hypothesis: ${exp.hypothesis}`));
@@ -73,8 +74,10 @@ if (s.staggeredStartHours >= 1) {
   );
 }
 console.log('');
-console.log(
-  s.holds
-    ? c(32, c(1, 'Hypothesis holds: primary metric better, no guardrail worse.'))
-    : c(31, c(1, `Hypothesis fails: ${s.failing.length ? `guardrail worse: ${s.failing.join(', ')}` : 'primary metric not (yet) better'}.`)),
-);
+const margin = `${(100 * Number(a.margin)).toFixed(0)}%`;
+if (s.outcome === 'holds') console.log(c(32, c(1, `Hypothesis holds: primary metric better, every guardrail within ${margin}.`)));
+else if (s.outcome === 'fails') console.log(c(31, c(1, `Hypothesis fails: significantly worse: ${s.failing.join(', ')}.`)));
+else {
+  console.log(c(33, c(1, 'Not proven yet. Do not ship:')));
+  for (const u of s.unproven) console.log(c(33, `  - ${u.name}: ${u.reason}`));
+}
