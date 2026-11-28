@@ -1,7 +1,8 @@
 // Print Flagsmith Experimentation's results for every metric (primary + guardrails) and whether the
-// hypothesis holds. Needs an organisation API token (Flagsmith → Account → Keys), read from env.
+// hypothesis holds. Credentials come from env: FLAGSMITH_API_KEY (organisation API key, sent as
+// "Api-Key") or FLAGSMITH_API_TOKEN (user API token, sent as "Token").
 //
-//   FLAGSMITH_API_TOKEN=... bun run results -- --env <environment key> --experiment <id> [--refresh]
+//   FLAGSMITH_API_KEY=... bun run results -- --env <environment key> --experiment <id> [--refresh]
 //
 // --refresh asks Flagsmith to recompute first (Flagsmith allows this at most every 5 minutes).
 
@@ -17,14 +18,16 @@ const { values: a } = parseArgs({
     margin: { type: 'string', default: '0.02' }, // guardrail non-inferiority margin (relative)
   },
 });
-const token = process.env.FLAGSMITH_API_TOKEN;
-if (!token || !a.env || !a.experiment) {
-  console.error('usage: FLAGSMITH_API_TOKEN=... bun run results -- --env <environment key> --experiment <id> [--refresh]');
+const auth = process.env.FLAGSMITH_API_KEY
+  ? `Api-Key ${process.env.FLAGSMITH_API_KEY}`
+  : process.env.FLAGSMITH_API_TOKEN && `Token ${process.env.FLAGSMITH_API_TOKEN}`;
+if (!auth || !a.env || !a.experiment) {
+  console.error('usage: FLAGSMITH_API_KEY=... bun run results -- --env <environment key> --experiment <id> [--refresh]');
   process.exit(2);
 }
 const base = `${a.api!.replace(/\/$/, '')}/environments/${a.env}/experiments/${a.experiment}/`;
 const call = async (path: string, method = 'GET') => {
-  const r = await fetch(base + path, { method, headers: { authorization: `Token ${token}` } });
+  const r = await fetch(base + path, { method, headers: { authorization: auth } });
   if (!r.ok) throw new Error(`${method} ${path || '.'} -> HTTP ${r.status}`);
   const text = await r.text();
   return text ? JSON.parse(text) : undefined;

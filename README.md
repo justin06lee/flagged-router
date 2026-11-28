@@ -4,7 +4,16 @@
 
 `flagged-router` is a small OpenAI-compatible proxy (`POST /v1/chat/completions`, streaming and non-streaming). Point your app at it instead of your provider. A Flagsmith multivariate flag assigns each user to the **control** model or a **candidate** model. Each user stays on one arm. The router records latency, time to first token, errors, tokens, cost and user feedback per arm, and tells you whether the candidate is actually better. A second flag is a kill switch that sends everyone back to control within one poll interval.
 
+**Toggle Wars entry, Track 01 (Test Something Real).** A real Flagsmith Experimentation A/B test, run on simulated traffic: [the experiment](#the-experiment) · [results](#results) · [demo video](#demo-video)
+
 ![dashboard](docs/dashboard.png)
+
+## In four steps
+
+1. **Point your app at the router.** It speaks the OpenAI chat completions API, so you only change the base URL.
+2. **Flagsmith picks the arm.** The multivariate flag `model_route` assigns each (hashed) user to `control` or `candidate`, evaluated locally in-process and sticky per user. The boolean flag `candidate_enabled` is the kill switch.
+3. **The router proxies and measures.** It calls that arm's model and records cost, time to first token, latency, errors and 👍 per arm.
+4. **Flagsmith judges the hypothesis.** The router sends exposure and metric events to Flagsmith Experimentation. Flagsmith analyses them, and `bun run results` turns its numbers into a ship / don't-ship call that checks every guardrail.
 
 ## The problem
 
@@ -67,7 +76,7 @@ Requires [Bun](https://bun.sh) ≥ 1.1.
 
 ```bash
 bun install
-bun test             # 36 tests: stickiness, kill switch, fallback, stats math, proxy, events
+bun test             # 42 tests: stickiness, kill switch, fallback, stats math, proxy, events, results
 bun run demo         # mock Flagsmith + mock provider + router + traffic simulator
 open http://localhost:8787
 ```
@@ -89,6 +98,8 @@ curl -XPOST localhost:9100/_mock/models/small-model -d '{"errorRate": 0.3}'
 ```
 
 Run pieces separately: `bun run mock:flagsmith`, `bun run mock:provider`, `bun start` (reads `.env`), `bun run simulate -- --users 200 --rps 15 --duration 120`.
+
+Ports already taken? `PORT=8788 MOCK_PROVIDER_PORT=9101 MOCK_FLAGSMITH_PORT=9201 bun run demo` moves the router and both mocks.
 
 ## Using it with real providers and a real Flagsmith project
 
@@ -118,6 +129,17 @@ To have Flagsmith analyse the experiment too (Flagsmith Experimentation):
 
 3. **Create an experiment** on `model_route`. Use the hypothesis in [the experiment](#the-experiment), pick a rollout % and split, then launch.
 4. Set `FLAGSMITH_EVENTS=true` on the router.
+5. **Read the result.** Click **Refresh** on the experiment page; Flagsmith recomputes at most every 5 minutes. The page headlines the primary metric. To see every metric (the guardrails too) and a ship / don't-ship call, run:
+
+   ```bash
+   FLAGSMITH_API_KEY=... bun run results -- --env <environment key> --experiment <experiment id> [--refresh]
+   ```
+
+   `FLAGSMITH_API_KEY` is an organisation API key (sent as `Api-Key`). `FLAGSMITH_API_TOKEN`, your user API token (sent as `Token`), works too; that is the one we tested with. `<environment key>` is the environment's client-side key, and the experiment id is in the experiment page URL.
+
+   The hypothesis **holds** only if the primary metric is better and every guardrail's 95% interval stays within `--margin` (default 2%) of control. It **fails** if any guardrail is significantly worse. Anything else is **not proven yet**. The command also warns if the two arms started logging exposures at different times.
+
+Make sure the variation has a **key** (`candidate`) *before* you launch. If you add it later, the candidate arm starts logging exposures late, which is exactly what happened in our run (see [results](#results)).
 
 ### 2. Router setup
 
@@ -170,11 +192,37 @@ Response headers `x-router-variant`, `x-router-model`, `x-router-reason` and `x-
 - **Unit of assignment:** a hashed user/API key.
 - **Decision rule:** ship the candidate (raise `model_route` to 100% candidate, or make it the control value) when cost is "candidate better" and no guardrail is "candidate worse". Hit the kill switch if a guardrail turns red.
 
-In the run shown in the screenshot (mock models configured at 2% vs 3% error, see `demo/mock-models.json`), the candidate comes out **~85% cheaper** and **~40% faster to first token**, with a 👍 rate that is statistically indistinguishable. Its error rate, though, is flagged as significantly worse (1.2% vs 5.7% on that sample). The fallback-to-control hides those errors from users but costs them latency. The right call from that data is "not yet": fix or retry-tune the candidate, then re-run. That is the kind of answer this tool exists to produce. Re-runs will vary, since the simulator is random.
+## Results
 
-## Built for production
+Flagsmith Cloud project, experiment **"Cheaper model vs current"** on `model_route`, 50/50 rollout, running since 28 Nov 2026 06:06 UTC. Traffic comes from `scripts/simulate.ts`: 400 **simulated** users, about 1 request/s, through the real router to two **mock** models (`demo/mock-models.json`). The candidate mock is configured to be faster and cheaper, with a slightly higher error rate (3% vs 2%) and a slightly lower 👍 probability (77% vs 80%). The question is whether the experiment catches that trade-off.
 
-flagged-router was built to sit in front of a real AI coding product's model proxy: a slice of traffic goes to the candidate model, the rest stays on the current default, and `candidate_enabled` is the kill switch. Everything is configured through `routes.json` and env vars, so pointing it at real upstreams needs no code change. The results in this repo come from the built-in traffic simulator, not from real users.
+![Flagsmith experiment](docs/flagsmith-experiment.png)
+
+**Flagsmith Experimentation, per user** (as of 28 Nov 2026 12:00 UTC, 195 control / 205 candidate users, from `bun run results`):
+
+| Metric | Control | Candidate | Lift (95% CI) | Chance candidate is better | Verdict |
+|---|---|---|---|---|---|
+| **Cost per request** (primary) | $0.00340 | $0.00059 | −82.6% [−83.4%, −81.9%] | >99% | better |
+| 👍 rate (guardrail) | 78.8% | 75.8% | −3.8% [−9.1%, +1.5%] | 7.9% | not proven: could be up to 9% worse |
+| Time to first token (guardrail) | 651 ms | 384 ms | −41.0% | >99% | better |
+| Error (users with ≥1 error) (guardrail) | 45.1% | 28.8% | −36.2% | >99% | **skewed**, see below |
+| Total latency | 4,646 ms | 2,552 ms | −45.1% | >99% | better |
+
+**The router's own stats, per request** (the dashboard above, about 21k requests): error rate 2.22% → 3.07% (p < 0.001), 👍 rate 79.6% → 77.5% (p ≈ 0.01). Both are worse.
+
+**What it means.** Flagsmith's experiment page headlines the primary metric: candidate wins, "consider rolling out candidate to all users". The guardrails say otherwise. The candidate is far cheaper and faster, but it is **not proven to be as good**: 👍 is trending down in Flagsmith's per-user analysis and is significantly lower per request. **Decision: don't ship.** Fix the candidate's error rate, then re-run.
+
+**One thing we got wrong, and how to read around it.** The candidate variation had no key at launch, and the router only logs exposures for variations with a key. Once the key was set, the candidate arm started logging exposures at 10:00 UTC, 4 hours after control (the Exposures chart shows it). Mean-per-request metrics (cost, latency, TTFT) are unaffected. "Occurrence" metrics are not: they count users with at least one error, and candidate users have had less time to hit one. That is why Flagsmith shows the candidate with *fewer* errors while the router shows *more*. `bun run results` now detects a staggered start and marks those metrics as skewed. The gap shrinks as the run continues (👍 went from −20% at 11:05 to −3.8% at 12:00 UTC). For a clean re-run, set the variation key before launch.
+
+Re-runs will vary, since the simulator is random.
+
+## Demo video
+
+2–3 minutes: the problem, the four steps, the live Flagsmith experiment (including a Refresh), the guardrail readout, and the kill switch. Link: _to be added_.
+
+## Taking it to production
+
+The router is meant to sit in front of a real product's model calls: a slice of traffic goes to the candidate model, the rest stays on the current default, and `candidate_enabled` is the kill switch. Everything is configured through `routes.json` and env vars, so pointing it at real upstreams needs no code change. It has not been run on real user traffic yet. All results in this repo come from the built-in traffic simulator.
 
 ## Privacy and safety notes
 
@@ -203,8 +251,13 @@ src/dashboard.html    the dashboard (no build step, no deps)
 src/mock-provider.ts  OpenAI-compatible mock with per-model behaviour
 src/mock-flagsmith.ts local stand-in for the environment-document + events endpoints
 src/envdoc.ts         builds Flagsmith environment documents (tests + demo)
-scripts/              demo, traffic simulator, flag flipper
+src/experiment-results.ts  reads a Flagsmith Experimentation result: verdicts, guardrails, staggered-start check
+scripts/              demo, traffic simulator, flag flipper, Flagsmith results readout
 tests/                bun test suites
 ```
 
-The only runtime dependency is `@flagsmith/nodejs`. MIT licensed.
+The only runtime dependency is `@flagsmith/nodejs`.
+
+## License
+
+MIT. See [LICENSE](LICENSE).
