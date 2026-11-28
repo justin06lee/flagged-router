@@ -1,0 +1,15 @@
+{
+  "control": "control",
+  "routes": {
+    "control": {
+      "baseUrl": "http://localhost:9100/v1",
+      "model": "big-model",
+      "price": { "input": 3.0, "output": 15.0 }
+    },
+    "candidate": {
+      "baseUrl": "http://localhost:9100/v1",
+      "model": "small-model",
+      "price": { "input": 0.6, "output": 2.4 }
+    }
+  }
+}

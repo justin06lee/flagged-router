@@ -1,0 +1,194 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>flagged-router · live experiment</title>
+<style>
+  :root {
+    color-scheme: light;
+    --bg: #f4f4f1; --surface: #fcfcfb; --border: #e4e3de;
+    --text: #0b0b0b; --text-2: #52514e; --muted: #8a8984;
+    --control: #2a78d6; --candidate: #eb6834;
+    --good: #0a7d32; --bad: #c62a2a; --warn: #9a6700;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { color-scheme: dark; --bg: #121211; --surface: #1a1a19; --border: #2d2d2b;
+      --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e88;
+      --control: #3987e5; --candidate: #d95926; --good: #3fbf6a; --bad: #ef6b6b; --warn: #d9a030; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 14px/1.45 ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif; background: var(--bg); color: var(--text); }
+  main { max-width: 1180px; margin: 0 auto; padding: 28px 20px 60px; }
+  h1 { font-size: 20px; margin: 0; letter-spacing: -0.01em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; color: var(--text-2); margin: 28px 0 10px; font-weight: 600; }
+  .sub { color: var(--text-2); margin-top: 4px; }
+  .row { display: flex; gap: 12px; flex-wrap: wrap; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 14px 16px; }
+  .tile { flex: 1 1 180px; }
+  .tile .k { color: var(--text-2); font-size: 12px; }
+  .tile .v { font-size: 24px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
+  .tile .s { color: var(--muted); font-size: 12px; }
+  .sw { display: inline-block; width: 10px; height: 10px; border-radius: 3px; margin-right: 6px; vertical-align: -1px; }
+  .share { display: flex; gap: 2px; height: 14px; border-radius: 4px; overflow: hidden; margin: 10px 0 6px; background: var(--border); }
+  .share div { height: 100%; }
+  .legend { display: flex; gap: 16px; color: var(--text-2); font-size: 12px; flex-wrap: wrap; }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 8px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+  th:first-child, td:first-child { text-align: left; }
+  th { color: var(--text-2); font-weight: 500; font-size: 12px; }
+  tr:last-child td { border-bottom: 0; }
+  .badge { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor; }
+  .b-good { color: var(--good); } .b-bad { color: var(--bad); } .b-inc { color: var(--warn); } .b-col { color: var(--muted); }
+  .ci { position: relative; height: 18px; min-width: 160px; }
+  .ci .zero { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--muted); }
+  .ci .bar { position: absolute; top: 7px; height: 4px; border-radius: 2px; background: var(--candidate); }
+  .ci .pt { position: absolute; top: 4px; width: 10px; height: 10px; border-radius: 50%; background: var(--candidate); border: 2px solid var(--surface); margin-left: -5px; }
+  .muted { color: var(--muted); }
+  .flags { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+  .pill { font-size: 12px; padding: 3px 9px; border-radius: 999px; background: var(--bg); border: 1px solid var(--border); color: var(--text-2); }
+  .tip { position: fixed; pointer-events: none; background: var(--text); color: var(--surface); font-size: 12px; padding: 6px 8px; border-radius: 6px; opacity: 0; transition: opacity .1s; max-width: 280px; }
+  footer { margin-top: 28px; color: var(--muted); font-size: 12px; }
+  code { font: 12px ui-monospace, SFMono-Regular, Menlo, monospace; }
+</style>
+</head>
+<body>
+<main>
+  <h1>flagged-router · live A/B experiment</h1>
+  <div class="sub" id="sub">waiting for traffic…</div>
+
+  <h2>Traffic</h2>
+  <div class="card">
+    <div class="share" id="share" role="img" aria-label="traffic share by variant"></div>
+    <div class="legend" id="legend"></div>
+    <div class="flags" id="reasons"></div>
+  </div>
+
+  <div class="row" id="tiles" style="margin-top:12px"></div>
+
+  <h2>Verdict · candidate vs control</h2>
+  <div class="card" style="overflow-x:auto">
+    <table id="verdicts" aria-label="per-metric comparison of candidate against control">
+      <thead><tr><th>Metric</th><th>Control</th><th>Candidate</th><th>Change</th><th>95% CI of difference</th><th>p</th><th>Chance better</th><th>Status</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <h2>Per-variant detail</h2>
+  <div class="card" style="overflow-x:auto">
+    <table id="detail" aria-label="raw per-variant metrics">
+      <thead><tr><th>Variant</th><th>Model</th><th>Requests</th><th>Users</th><th>Errors</th><th>TTFT p50 / p95</th><th>Total p50 / p95</th><th>Cost / req</th><th>Total cost</th><th>Tokens in / out</th><th>👍 rate</th></tr></thead>
+      <tbody></tbody>
+    </table>
+  </div>
+
+  <footer>
+    Variant assignment comes from the Flagsmith multivariate flag <code>model_route</code>, evaluated locally per hashed identity; <code>candidate_enabled</code> is the kill switch.
+    "Chance better" is a normal-approximation posterior; status turns green/red at ≥95% / ≤5% once each arm has 30+ samples. Raw JSON at <a href="stats" id="rawlink">/stats</a>.
+  </footer>
+</main>
+<div class="tip" id="tip"></div>
+<script>
+const token = new URLSearchParams(location.search).get('token');
+const COLORS = { control: 'var(--control)' };
+const color = v => COLORS[v] ?? 'var(--candidate)';
+const LABEL = { error_rate: 'Error rate', ttft_ms: 'Time to first token', total_ms: 'Total latency', cost_per_request_usd: 'Cost per request', thumbs_up_rate: 'Thumbs-up rate' };
+const fmt = (metric, x) => {
+  if (x == null || Number.isNaN(x)) return '—';
+  if (metric.endsWith('_rate')) return (x * 100).toFixed(2) + '%';
+  if (metric.endsWith('_ms')) return Math.round(x).toLocaleString() + ' ms';
+  if (metric.endsWith('_usd')) return '$' + (x < 0.01 ? x.toFixed(5) : x.toFixed(4));
+  return String(x);
+};
+const fmtDiff = (metric, x) => (x > 0 ? '+' : x < 0 ? '−' : '') + fmt(metric, Math.abs(x)).replace(/%$/, ' pp');
+const change = v => {
+  if (v.metric.endsWith('_rate')) { const pp = (v.candidate - v.control) * 100; return (pp > 0 ? '+' : pp < 0 ? '−' : '') + Math.abs(pp).toFixed(2) + ' pp'; }
+  return v.lift == null ? '—' : (v.lift > 0 ? '+' : v.lift < 0 ? '−' : '') + Math.abs(v.lift * 100).toFixed(1) + '%';
+};
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+const STATUS = {
+  candidate_better: ['b-good', '▲ candidate better'],
+  candidate_worse: ['b-bad', '▼ candidate worse'],
+  inconclusive: ['b-inc', '◆ inconclusive'],
+  collecting: ['b-col', '… collecting'],
+};
+const tip = document.getElementById('tip');
+document.addEventListener('mousemove', e => {
+  const t = e.target.closest('[data-tip]');
+  if (!t) { tip.style.opacity = 0; return; }
+  tip.textContent = t.dataset.tip; tip.style.opacity = 1;
+  tip.style.left = Math.min(e.clientX + 12, innerWidth - 290) + 'px'; tip.style.top = (e.clientY + 14) + 'px';
+});
+
+function render(s) {
+  const names = Object.keys(s.variants).sort((a, b) => (a === s.control ? -1 : b === s.control ? 1 : a.localeCompare(b)));
+  const total = names.reduce((n, v) => n + s.variants[v].requests, 0);
+  document.getElementById('sub').textContent = total
+    ? `${total.toLocaleString()} requests since ${new Date(s.since).toLocaleTimeString()} · baseline arm: ${s.control}`
+    : 'waiting for traffic…';
+
+  document.getElementById('share').innerHTML = names.map(v => {
+    const r = s.variants[v].requests, pct = total ? (100 * r / total) : 0;
+    return `<div style="width:${pct}%;background:${color(v)}" data-tip="${esc(v)}: ${r.toLocaleString()} requests (${pct.toFixed(1)}%)"></div>`;
+  }).join('');
+  document.getElementById('legend').innerHTML = names.map(v => {
+    const r = s.variants[v].requests;
+    return `<span><span class="sw" style="background:${color(v)}"></span>${esc(v)} · ${total ? (100 * r / total).toFixed(1) : 0}% · ${s.variants[v].users} users</span>`;
+  }).join('');
+  const reasonText = { flag: 'served by flag', kill_switch: 'kill switch → control', flag_disabled: 'flag off → control', unknown_route: 'unknown route → control', anonymous: 'anonymous → control', flagsmith_unavailable: 'flags unavailable → control', fallback_to_control: 'candidate failed → retried on control' };
+  document.getElementById('reasons').innerHTML = Object.entries(s.decisions).map(([k, n]) => `<span class="pill">${esc(reasonText[k] ?? k)}: ${n.toLocaleString()}</span>`).join('');
+
+  const tiles = [];
+  const cand = names.find(n => n !== s.control);
+  const comp = cand ? s.comparisons[cand] ?? [] : [];
+  const by = Object.fromEntries(comp.map(v => [v.metric, v]));
+  const tile = (k, m) => {
+    const v = by[m]; if (!v) return;
+    const lift = change(v);
+    tiles.push(`<div class="card tile"><div class="k">${k}</div><div class="v">${lift}</div><div class="s">${fmt(m, v.control)} → ${fmt(m, v.candidate)}</div></div>`);
+  };
+  tile('Cost per request', 'cost_per_request_usd'); tile('Time to first token', 'ttft_ms'); tile('Error rate', 'error_rate'); tile('Thumbs-up rate', 'thumbs_up_rate');
+  document.getElementById('tiles').innerHTML = tiles.join('');
+
+  document.querySelector('#verdicts tbody').innerHTML = comp.length ? comp.map(v => {
+    const [cls, label] = STATUS[v.status];
+    let ci = '<span class="muted">—</span>';
+    if (v.ci95) {
+      const span = Math.max(Math.abs(v.ci95[0]), Math.abs(v.ci95[1]), 1e-12) * 1.15;
+      const x = d => 50 + 50 * d / span;
+      ci = `<div class="ci" data-tip="difference ${fmtDiff(v.metric, v.candidate - v.control)}, 95% CI [${fmtDiff(v.metric, v.ci95[0])}, ${fmtDiff(v.metric, v.ci95[1])}] (${v.better} is better)">
+        <div class="zero" style="left:50%"></div>
+        <div class="bar" style="left:${x(v.ci95[0])}%;width:${x(v.ci95[1]) - x(v.ci95[0])}%"></div>
+        <div class="pt" style="left:${x(v.candidate - v.control)}%"></div></div>`;
+    }
+    const lift = change(v);
+    return `<tr><td>${LABEL[v.metric] ?? v.metric} <span class="muted">(${v.better} is better)</span></td>
+      <td>${fmt(v.metric, v.control)}</td><td>${fmt(v.metric, v.candidate)}</td><td>${lift}</td><td>${ci}</td>
+      <td>${v.pValue == null ? '—' : v.pValue < 0.001 ? '<0.001' : v.pValue.toFixed(3)}</td>
+      <td>${v.chanceCandidateBetter == null ? '—' : (v.chanceCandidateBetter * 100).toFixed(1) + '%'}</td>
+      <td><span class="badge ${cls}">${label}</span></td></tr>`;
+  }).join('') : '<tr><td colspan="8" class="muted">Needs traffic on both control and a candidate.</td></tr>';
+
+  document.querySelector('#detail tbody').innerHTML = names.map(n => {
+    const v = s.variants[n];
+    const models = Object.keys(v.models).join(', ');
+    return `<tr><td><span class="sw" style="background:${color(n)}"></span>${esc(n)}</td><td>${esc(models)}</td>
+      <td>${v.requests.toLocaleString()}</td><td>${v.users}</td><td>${v.errors} (${(v.errorRate * 100).toFixed(1)}%)</td>
+      <td>${fmt('x_ms', v.ttftMs.p50)} / ${fmt('x_ms', v.ttftMs.p95)}</td><td>${fmt('x_ms', v.totalMs.p50)} / ${fmt('x_ms', v.totalMs.p95)}</td>
+      <td>${fmt('x_usd', v.costPerRequestUsd.mean)}</td><td>${fmt('x_usd', v.totalCostUsd)}</td>
+      <td>${v.promptTokens.toLocaleString()} / ${v.completionTokens.toLocaleString()}</td>
+      <td>${v.thumbsUpRate == null ? '—' : (v.thumbsUpRate * 100).toFixed(1) + '%'}</td></tr>`;
+  }).join('');
+}
+
+async function tick() {
+  try {
+    const r = await fetch('stats', { headers: token ? { authorization: 'Bearer ' + token } : {} });
+    if (r.ok) render(await r.json());
+  } catch {}
+  setTimeout(tick, 2000);
+}
+tick();
+</script>
+</body>
+</html>

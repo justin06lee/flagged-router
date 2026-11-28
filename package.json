@@ -1,0 +1,25 @@
+{
+  "name": "flagged-router",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "start": "bun src/server.ts",
+    "demo": "bun scripts/demo.ts",
+    "simulate": "bun scripts/simulate.ts",
+    "flag": "bun scripts/flag.ts",
+    "mock:provider": "bun src/mock-provider.ts",
+    "mock:flagsmith": "bun src/mock-flagsmith.ts",
+    "test": "bun test",
+    "typecheck": "bun --bun tsc --noEmit"
+  },
+  "devDependencies": {
+    "@types/bun": "latest",
+    "typescript": "^7.0.2"
+  },
+  "dependencies": {
+    "@flagsmith/nodejs": "^9.5.0"
+  },
+  "version": "0.1.0",
+  "description": "OpenAI-compatible proxy that A/B tests LLM models on live traffic with Flagsmith flags",
+  "license": "MIT"
+}

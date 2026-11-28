@@ -1,0 +1,6 @@
+{
+  "models": {
+    "big-model": { "ttftMs": 650, "tokensPerSec": 55, "errorRate": 0.02, "meanOutputTokens": 220, "quality": 0.80 },
+    "small-model": { "ttftMs": 380, "tokensPerSec": 95, "errorRate": 0.03, "meanOutputTokens": 200, "quality": 0.77 }
+  }
+}

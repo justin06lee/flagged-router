@@ -1,0 +1,17 @@
+{
+  "control": "control",
+  "routes": {
+    "control": {
+      "baseUrl": "https://api.provider-a.example/v1",
+      "model": "provider-a-large",
+      "apiKeyEnv": "CONTROL_API_KEY",
+      "price": { "input": 3.0, "output": 15.0 }
+    },
+    "candidate": {
+      "baseUrl": "https://api.provider-b.example/v1",
+      "model": "provider-b-medium",
+      "apiKeyEnv": "CANDIDATE_API_KEY",
+      "price": { "input": 0.6, "output": 2.4 }
+    }
+  }
+}
