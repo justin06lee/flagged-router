@@ -218,7 +218,7 @@ Re-runs will vary, since the simulator is random.
 
 ## Demo video
 
-2–3 minutes: the problem, the four steps, the live Flagsmith experiment (including a Refresh), the guardrail readout, and the kill switch. Link: _to be added_.
+2–3 minutes: the problem, the four steps, the live Flagsmith experiment (including a Refresh), the guardrail readout, and the kill switch. Watch: https://youtu.be/FvA02lGXELI
 
 ## Taking it to production
 
