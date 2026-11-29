@@ -258,6 +258,10 @@ tests/                bun test suites
 
 The only runtime dependency is `@flagsmith/nodejs`.
 
+## Who made this
+
+Built by [Justin Lee](https://github.com/justin06lee), who also makes [caveira](https://caveira.app): an AI coding agent for reverse engineering and authorized security research, with a terminal client, a desktop app and web chat. caveira swaps models often, and flagged-router is the pattern for doing that safely: a small slice of traffic, a kill switch, and a verdict before anyone ships. The experiment above ran on simulated traffic. Putting it in front of caveira's real model calls is the next step.
+
 ## License
 
 MIT. See [LICENSE](LICENSE).
